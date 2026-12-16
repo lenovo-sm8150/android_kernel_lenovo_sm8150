@@ -227,6 +227,12 @@ struct dsi_panel {
 	atomic_t esd_recovery_pending;
 
 	bool panel_initialized;
+	/* True while dsi_panel_enable() is bringing the panel up. A wake-time HBM
+	 * on request is latched during this window and replayed after ON; a write
+	 * after panel off cannot arm HBM for the next wake. Writes that arrive
+	 * before this window get -EAGAIN and the HAL retries them.
+	 */
+	bool panel_enabling;
 	bool te_using_watchdog_timer;
 	u32 qsync_min_fps;
 

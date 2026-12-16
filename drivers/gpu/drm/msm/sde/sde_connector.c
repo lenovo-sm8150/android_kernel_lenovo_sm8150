@@ -714,6 +714,7 @@ void sde_connector_update_fod_hbm(struct drm_connector *connector)
 	struct sde_connector *c_conn;
 	struct dsi_display *display;
 	bool status;
+	bool applied = true;
 
 	if (!connector) {
 		SDE_ERROR("invalid connector\n");
@@ -726,41 +727,65 @@ void sde_connector_update_fod_hbm(struct drm_connector *connector)
 
 	display = (struct dsi_display *) c_conn->display;
 
+	if (!display || !display->panel)
+		return;
+
 	if (!c_conn->encoder || !c_conn->encoder->crtc ||
 			!c_conn->encoder->crtc->state)
 		return;
 	cstate = to_sde_crtc_state(c_conn->encoder->crtc->state);
- 	status = cstate->fod_dim_layer != NULL;
-	
+
+	mutex_lock(&display->panel->panel_lock);
+	if (!dsi_panel_initialized(display->panel)) {
+		/* The panel blanked with HBM on: the hardware state is gone, so
+		 * forget the cached state and let the next wake resync it.
+		 */
+		last_dimlayer_hbm_enabled = false;
+		last_dimlayer_bl_enabled = false;
+		last_dimlayer_status = false;
+		mutex_unlock(&display->panel->panel_lock);
+		return;
+	}
+
+	status = cstate->fod_dim_layer != NULL;
 	if (last_dimlayer_hbm_enabled == is_dimlayer_hbm_enabled &&
 		last_dimlayer_bl_enabled == is_dimlayer_bl_enable &&
-		status == last_dimlayer_status)
+		status == last_dimlayer_status) {
+		mutex_unlock(&display->panel->panel_lock);
 		return;
-	
+	}
+
 	if (status) {
-		mutex_lock(&display->panel->panel_lock);
 		if (is_dimlayer_hbm_enabled || is_dimlayer_bl_enable) {
-			dsi_panel_set_fod_hbm(display->panel, is_dimlayer_hbm_enabled);
+			int hbm_rc = dsi_panel_set_fod_hbm(display->panel,
+					is_dimlayer_hbm_enabled);
+
+			if (hbm_rc) {
+				SDE_ERROR("failed to set FOD HBM %d, rc=%d\n",
+						is_dimlayer_hbm_enabled, hbm_rc);
+				applied = false;
+			}
 			dsi_display_set_fod_ui(display, is_dimlayer_hbm_enabled);
 			dsi_panel_set_dimlayer_bl_backlight(display->panel, is_dimlayer_bl_enable);
 			pr_err("Art_Chen set hbm");
-			last_dimlayer_hbm_enabled = is_dimlayer_hbm_enabled;
-			last_dimlayer_bl_enabled = is_dimlayer_bl_enable;
-
 		}
-
-		mutex_unlock(&display->panel->panel_lock);
 	} else {
-		mutex_lock(&display->panel->panel_lock);
-		dsi_panel_set_fod_hbm(display->panel, false);
+		if (dsi_panel_set_fod_hbm(display->panel, false)) {
+			SDE_ERROR("failed to clear FOD HBM\n");
+			applied = false;
+		}
 		dsi_display_set_fod_ui(display, false);
 		dsi_panel_set_dimlayer_bl_backlight(display->panel, false);
-		mutex_unlock(&display->panel->panel_lock);
+	}
+	/* Leave the cached state untouched on failure so the next commit retries
+	 * instead of believing the panel took a command it rejected.
+	 */
+	if (applied) {
 		last_dimlayer_hbm_enabled = is_dimlayer_hbm_enabled;
 		last_dimlayer_bl_enabled = is_dimlayer_bl_enable;
-
+		last_dimlayer_status = status;
 	}
-	last_dimlayer_status = status;
+	mutex_unlock(&display->panel->panel_lock);
 	pr_debug("Art_Chen debug: update dimlayer hbm: is_dimlayer_hbm_enabled %d, is_dimlayer_bl_enable %d, last_dimlayer_status %d",is_dimlayer_hbm_enabled, is_dimlayer_bl_enable, last_dimlayer_status);
 
 }
