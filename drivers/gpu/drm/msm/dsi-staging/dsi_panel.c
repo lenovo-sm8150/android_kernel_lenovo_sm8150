@@ -4856,11 +4856,22 @@ int dsi_panel_enable(struct dsi_panel *panel)
         }
 #endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON);
-	if (rc)
+	if (rc) {
 		pr_err("[%s] failed to send DSI_CMD_SET_ON cmds, rc=%d\n",
 		       panel->name, rc);
-	else
+		/* dsi_display_enable() returns without dsi_panel_disable() when
+		 * the ON sequence fails, so drop any HBM request latched during
+		 * panel_enabling. Otherwise the next wake would replay HBM with no
+		 * FOD session.
+		 */
+		if (is_fod_hbm_enabled || is_dimlayer_hbm_enabled)
+			pr_warn("[%s] clearing latched FOD HBM after failed enable\n",
+				panel->name);
+		is_fod_hbm_enabled = false;
+		is_dimlayer_hbm_enabled = false;
+	} else {
 		panel->panel_initialized = true;
+	}
 
 	/* Restore FOD/dimlayer HBM only once the ON sequence is on the wire: a
 	 * panel that is still powering up drops the HBM command set, which left
