@@ -995,7 +995,6 @@ static u32 dsi_panel_get_scaled_backlight(struct dsi_panel *panel)
 	return (u32)bl_temp;
 }
 
-extern bool is_fod_hbm_enabled;
 static int dsi_panel_tx_fod_hbm_cmd(struct dsi_panel *panel,
 		enum dsi_cmd_set_type cmd, const char *name)
 {

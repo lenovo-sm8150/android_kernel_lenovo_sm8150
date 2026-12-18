@@ -5455,7 +5455,7 @@ static ssize_t sysfs_fod_hbm_en_write(struct device *dev,
 	int enabled = 0;
 
 	display = dev_get_drvdata(dev);
-	if (!display) {
+	if (!display || !display->panel) {
 		pr_err("Invalid display\n");
 		return -EINVAL;
 	}
